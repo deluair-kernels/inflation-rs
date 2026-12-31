@@ -1,0 +1,16 @@
+[package]
+name = "inflation-cli"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+repository = "https://github.com/deluair/inflation-rs"
+[dependencies]
+inflation-core = { path = "../inflation-core" }
+
+[[bin]]
+name = "inflation"
+path = "src/main.rs"
+
+[[bin]]
+name = "kernel"
+path = "../../benchmarks/kernel.rs"

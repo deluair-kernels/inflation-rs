@@ -1,0 +1,122 @@
+{
+  "measured_utc": "2026-12-31T01:44:08.325039+00:00",
+  "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M5 Max",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "clang": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+  "python": "3.14.11",
+  "numpy": "2.6.0",
+  "scipy": "1.18.1",
+  "workload": "Rebase daily CPI strip and sum, in process",
+  "bases": 1826,
+  "days": 700,
+  "ratios": 1278200,
+  "warmups": 2,
+  "runs": 9,
+  "parity_count": 25,
+  "max_abs_error": 2.233998576406382e-16,
+  "engines": {
+    "rust": {
+      "samples_ns": [
+        454875,
+        454875,
+        459041,
+        455125,
+        455375,
+        454667,
+        454709,
+        458334,
+        455291
+      ],
+      "median_ns": 455125,
+      "checksum": 148952698713,
+      "speedup_rust_over_engine": 1.0
+    },
+    "clang": {
+      "samples_ns": [
+        872000,
+        870000,
+        870000,
+        872000,
+        871000,
+        887000,
+        886000,
+        781000,
+        786000
+      ],
+      "median_ns": 871000,
+      "checksum": 148952698713,
+      "speedup_rust_over_engine": 1.9137599560560286
+    },
+    "numpy": {
+      "samples_ns": [
+        1179625,
+        1174000,
+        1184583,
+        1212542,
+        1173708,
+        1172833,
+        1190667,
+        1173458,
+        1176625
+      ],
+      "median_ns": 1176625,
+      "checksum": 148952698713,
+      "speedup_rust_over_engine": 2.5852787695688
+    }
+  },
+  "floor_stress": {
+    "options": 33600,
+    "checksum_scale": 100000000,
+    "engines": {
+      "rust": {
+        "samples_ns": [
+          187333,
+          187208,
+          187291,
+          187250,
+          187208,
+          187375,
+          174291,
+          170000,
+          169792
+        ],
+        "median_ns": 187208,
+        "checksum": 1482639910,
+        "speedup_rust_over_engine": 1.0
+      },
+      "clang": {
+        "samples_ns": [
+          903000,
+          904000,
+          930000,
+          906000,
+          903000,
+          902000,
+          809000,
+          816000,
+          812000
+        ],
+        "median_ns": 903000,
+        "checksum": 1482639910,
+        "speedup_rust_over_engine": 4.823511815734371
+      },
+      "scipy": {
+        "samples_ns": [
+          576084,
+          572458,
+          574292,
+          585583,
+          572042,
+          571042,
+          520625,
+          516667,
+          520042
+        ],
+        "median_ns": 572042,
+        "checksum": 1482639910,
+        "speedup_rust_over_engine": 3.0556493312251614
+      }
+    }
+  }
+}

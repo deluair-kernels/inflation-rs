@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/inflation-core", "crates/inflation-cli"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
