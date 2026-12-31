@@ -1,122 +1,139 @@
 {
-  "measured_utc": "2026-12-31T01:44:08.325039+00:00",
-  "host": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "measured_utc": "2026-12-31T04:20:40.971187+00:00",
+  "host": "macOS-27.3.1-arm64-arm-64bit",
   "cpu": "Apple M5 Max",
+  "logical_cpus": 18,
+  "native_workers": 8,
   "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "rustflags": "-C target-cpu=native",
   "clang": "Apple clang version 21.0.0 (clang-2100.3.34.2)",
-  "python": "3.14.11",
+  "clang_flags": "-std=c11 -Wall -Wextra -Werror -O3 -mcpu=native -pthread",
+  "python": "3.12.14",
   "numpy": "2.6.0",
   "scipy": "1.18.1",
-  "workload": "Rebase daily CPI strip and sum, in process",
-  "bases": 1826,
-  "days": 700,
-  "ratios": 1278200,
+  "Rscript": "absent from PATH",
+  "data_sha256": {
+    "cpi.csv": "2d09048cc06f1fdca5b439e06d108e72abc0be48b089119138e41cc1cd159f9d",
+    "sveny.csv": "79d73af66623e82eff8bc49ccfb4fb9294f33146aed1d09c02f6310b9753b25b",
+    "tipsy.csv": "13bb672384824d1167dd23bad42ecdb787f34d931e5991594bfb392f30d16e53"
+  },
+  "input_native_f64_sha256": "346f3ac5e13b07a47dad523a52303c49108498d5d4174b679418a42c6d15b808",
+  "workload": "Discounted unit principal floors, date-tenor nodes x rolling CPI variance stresses",
+  "first_date": "1999-01-04",
+  "last_date": "2026-12-18",
+  "matched_dates": 6984,
+  "matched_nodes": 132696,
+  "scenarios": 72,
+  "prices": 9554112,
   "warmups": 2,
   "runs": 9,
-  "parity_count": 25,
-  "max_abs_error": 2.233998576406382e-16,
   "engines": {
     "rust": {
       "samples_ns": [
-        454875,
-        454875,
-        459041,
-        455125,
-        455375,
-        454667,
-        454709,
-        458334,
-        455291
+        4865875,
+        4779333,
+        4782334,
+        4777458,
+        4775500,
+        4776834,
+        4629166,
+        4783792,
+        4788917
       ],
-      "median_ns": 455125,
-      "checksum": 148952698713,
+      "median_ms": 4.779333,
+      "checksum": 3709.214939547538,
+      "checksum_abs_diff_vs_scipy": 4.547473508864641e-13,
+      "max_abs_diff_vs_scipy": 3.400058012914542e-16,
       "speedup_rust_over_engine": 1.0
     },
     "clang": {
       "samples_ns": [
-        872000,
-        870000,
-        870000,
-        872000,
-        871000,
-        887000,
-        886000,
-        781000,
-        786000
+        5155000,
+        5172000,
+        5152000,
+        5165000,
+        5165000,
+        5151000,
+        5165000,
+        5157000,
+        5156000
       ],
-      "median_ns": 871000,
-      "checksum": 148952698713,
-      "speedup_rust_over_engine": 1.9137599560560286
+      "median_ms": 5.157,
+      "checksum": 3709.2149395475367,
+      "checksum_abs_diff_vs_scipy": 9.094947017729282e-13,
+      "max_abs_diff_vs_scipy": 4.371503159461554e-16,
+      "speedup_rust_over_engine": 1.0790208591868362
     },
-    "numpy": {
+    "scipy": {
       "samples_ns": [
-        1179625,
-        1174000,
-        1184583,
-        1212542,
-        1173708,
-        1172833,
-        1190667,
-        1173458,
-        1176625
+        116077667,
+        115141250,
+        115541250,
+        116607125,
+        114956291,
+        115024958,
+        114503083,
+        114198958,
+        114049625
       ],
-      "median_ns": 1176625,
-      "checksum": 148952698713,
-      "speedup_rust_over_engine": 2.5852787695688
+      "median_ms": 115.024958,
+      "checksum": 3709.2149395475376,
+      "checksum_abs_diff_vs_scipy": 0.0,
+      "max_abs_diff_vs_scipy": 0.0,
+      "speedup_rust_over_engine": 24.06715706982543
     }
   },
-  "floor_stress": {
-    "options": 33600,
-    "checksum_scale": 100000000,
-    "engines": {
-      "rust": {
-        "samples_ns": [
-          187333,
-          187208,
-          187291,
-          187250,
-          187208,
-          187375,
-          174291,
-          170000,
-          169792
-        ],
-        "median_ns": 187208,
-        "checksum": 1482639910,
-        "speedup_rust_over_engine": 1.0
-      },
-      "clang": {
-        "samples_ns": [
-          903000,
-          904000,
-          930000,
-          906000,
-          903000,
-          902000,
-          809000,
-          816000,
-          812000
-        ],
-        "median_ns": 903000,
-        "checksum": 1482639910,
-        "speedup_rust_over_engine": 4.823511815734371
-      },
-      "scipy": {
-        "samples_ns": [
-          576084,
-          572458,
-          574292,
-          585583,
-          572042,
-          571042,
-          520625,
-          516667,
-          520042
-        ],
-        "median_ns": 572042,
-        "checksum": 1482639910,
-        "speedup_rust_over_engine": 3.0556493312251614
-      }
+  "max_abs_diff_rust_clang": 2.1510571102112408e-16,
+  "checksum_abs_diff_rust_clang": 1.3642420526593924e-12,
+  "curve_max_abs_error": 6.591949208711867e-17,
+  "pricing_checks": 28,
+  "pricing_max_abs_error": 4.440892098500626e-16,
+  "seasonal_log_se_max_abs_errors": {
+    "hc0": 5.600988423060116e-16,
+    "hc1": 4.158999533654395e-16,
+    "hc2": 4.2760933682828295e-16,
+    "hc3": 5.620504062164855e-16,
+    "crv1": 5.904565031356057e-16,
+    "crv2": 4.926614671774132e-16,
+    "crv3": 4.787836793695988e-16,
+    "hac=12": 4.732542482899227e-16
+  },
+  "continuous_spreads": {
+    "2": {
+      "observations": 6984,
+      "min_pct": -4.8911000490188625,
+      "min_date": "2008-12-10",
+      "mean_pct": 1.8647628777111813,
+      "max_pct": 4.88589991950989,
+      "max_date": "2022-03-25",
+      "last_pct": 1.7507000164031998
+    },
+    "5": {
+      "observations": 6984,
+      "min_pct": -1.78219997882843,
+      "min_date": "2008-11-28",
+      "mean_pct": 1.9318882243486246,
+      "max_pct": 3.515200025081635,
+      "max_date": "2022-03-25",
+      "last_pct": 2.11530001754761
+    },
+    "10": {
+      "observations": 6984,
+      "min_pct": 0.17370009422303,
+      "min_date": "2008-11-21",
+      "mean_pct": 2.150235180122677,
+      "max_pct": 3.0009000001311303,
+      "max_date": "2022-04-21",
+      "last_pct": 2.1298998889923104
+    },
+    "20": {
+      "observations": 6984,
+      "min_pct": 0.82310009002686,
+      "min_date": "2008-11-28",
+      "mean_pct": 2.307564385674498,
+      "max_pct": 3.3789000774383493,
+      "max_date": "2004-05-19",
+      "last_pct": 2.1895999755859403
     }
   }
 }

@@ -92,6 +92,9 @@ pub fn interpolate(id: u32, day: u32, a: f64, b: f64) -> Result<f64> {
     if id >= 9999 * 12 || day == 0 || day > days(id) {
         return Err("invalid date");
     }
+    if day == 1 {
+        return positive(a);
+    }
     let w = (day - 1) as f64 / days(id) as f64;
     positive(positive(a)? * (1. - w) + positive(b)? * w)
 }

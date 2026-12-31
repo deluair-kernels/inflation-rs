@@ -93,6 +93,7 @@ pub enum Side {
 }
 #[link(name = "m")]
 unsafe extern "C" {
+    fn erf(x: f64) -> f64;
     fn erfc(x: f64) -> f64;
 }
 fn normal(x: f64) -> f64 {
@@ -114,8 +115,22 @@ pub fn black(side: Side, f: f64, k: f64, v: f64) -> Result<f64> {
         return Ok((sign * (f - k)).max(0.));
     }
     let z = v.sqrt();
-    let d = (f / k).ln() / z + z * 0.5;
-    finite((sign * (f * normal(sign * d) - k * normal(sign * (d - z)))).max(0.))
+    if f == k {
+        // SAFETY: libm erf takes a single double.
+        return finite(f * unsafe { erf(z * 0.5 * std::f64::consts::FRAC_1_SQRT_2) });
+    }
+    let log_fk = if (f - k).abs() < 0.5 * k {
+        ((f - k) / k).ln_1p()
+    } else {
+        f.ln() - k.ln()
+    };
+    let d = log_fk / z + 0.5 * z;
+    let otm = if f > k {
+        k * normal(z - d) - f * normal(-d)
+    } else {
+        f * normal(d) - k * normal(d - z)
+    };
+    finite((sign * (f - k)).max(0.) + otm.max(0.))
 }
 /// One expiry slice of total Black variance by log strike/forward.
 #[derive(Clone, Copy)]
@@ -159,8 +174,8 @@ impl RatioOption<'_> {
         let (adj, var) = model.moments(self.start, self.end, self.payment)?;
         let f = growth * adj;
         let v = match self.smile {
-            Some(slice) => slice.variance(f, self.strike)?,
-            None => var,
+            Some(slice) if self.start < self.end => slice.variance(f, self.strike)?,
+            _ => var,
         };
         finite(positive(df)? * black(self.side, f, self.strike, v)?)
     }
@@ -226,7 +241,7 @@ impl Model for ForwardMarket<'_> {
 
 /// Precomputed local normal CDF expansions for repeated unit-strike floor grids.
 pub struct FloorGrid {
-    pieces: [[f64; 8]; 256],
+    pieces: [[f64; 8]; 512],
 }
 impl Default for FloorGrid {
     fn default() -> Self {
@@ -247,16 +262,16 @@ impl Default for FloorGrid {
 impl FloorGrid {
     #[inline(always)]
     fn cdf(&self, x: f64) -> f64 {
-        let i = (x.abs() * 32.) as usize;
-        if i >= 256 {
+        let i = (x.abs() * 32.) as u32;
+        if i >= 512 {
             return normal(x);
         }
-        let c = &self.pieces[i];
+        let c = &self.pieces[i as usize];
         let h = (i as f64 + 0.5) / 32. - x.abs();
         let q = h * h;
-        let a = c[0] + h * c[1] + q * (c[2] + h * c[3]);
-        let b = c[4] + h * c[5] + q * (c[6] + h * c[7]);
-        let y = a + q * q * b;
+        let a = q.mul_add(h.mul_add(c[3], c[2]), h.mul_add(c[1], c[0]));
+        let b = q.mul_add(h.mul_add(c[7], c[6]), h.mul_add(c[5], c[4]));
+        let y = (q * q).mul_add(b, a);
         if x > 0. { 1. - y } else { y }
     }
     /// Sum across the Cartesian product. Scratch holds one log per forward.
@@ -281,5 +296,88 @@ impl FloorGrid {
             }
         }
         finite(sum)
+    }
+}
+
+/// Spot-start, unit principal puts across dated curves. One output strip per
+/// annual volatility. Precompute invariant transforms before repeated shocks.
+pub struct FloorBook {
+    f: Vec<f64>,
+    log_scaled: Vec<f64>,
+    root: Vec<f64>,
+    df: Vec<f64>,
+    grid: FloorGrid,
+}
+
+impl FloorBook {
+    /// Each input is (gross forward, years to fixing, payment discount).
+    pub fn new(nodes: impl IntoIterator<Item = (f64, f64, f64)>) -> Result<Self> {
+        let mut book = Self {
+            f: vec![],
+            log_scaled: vec![],
+            root: vec![],
+            df: vec![],
+            grid: FloorGrid::default(),
+        };
+        for (f, t, d) in nodes {
+            let r = positive(t)?.sqrt();
+            book.log_scaled.push(finite(positive(f)?.ln() / r)?);
+            book.f.push(f);
+            book.root.push(r);
+            book.df.push(positive(d)?);
+        }
+        if book.f.is_empty() {
+            return Err("empty floor book");
+        }
+        Ok(book)
+    }
+    pub fn price(&self, sigmas: &[f64], out: &mut [f64], workers: usize) -> Result<()> {
+        let n = self.f.len();
+        if workers == 0 || sigmas.is_empty() || n.checked_mul(sigmas.len()) != Some(out.len()) {
+            return Err("invalid floor dimensions");
+        }
+        for &s in sigmas {
+            if finite(s)? < 0. {
+                return Err("negative volatility");
+            }
+        }
+        if workers == 1 || sigmas.len() == 1 {
+            self.block(sigmas, out);
+        } else {
+            let per = sigmas.len().div_ceil(workers);
+            std::thread::scope(|scope| {
+                for (vols, prices) in sigmas.chunks(per).zip(out.chunks_mut(per * n)) {
+                    scope.spawn(move || self.block(vols, prices));
+                }
+            });
+        }
+        Ok(())
+    }
+    fn block(&self, sigmas: &[f64], out: &mut [f64]) {
+        let n = self.f.len();
+        for start in (0..n).step_by(1024) {
+            let end = n.min(start + 1024);
+            for (&s, row) in sigmas.iter().zip(out.chunks_exact_mut(n)) {
+                let inv = -1. / s;
+                let prices = &mut row[start..end];
+                let forwards = &self.f[start..end];
+                let logs = &self.log_scaled[start..end];
+                let roots = &self.root[start..end];
+                let discounts = &self.df[start..end];
+                for i in 0..prices.len() {
+                    let f = forwards[i];
+                    let z = s * roots[i];
+                    let put = if z == 0. || !inv.is_finite() {
+                        (1. - f).max(0.)
+                    } else if !z.is_finite() {
+                        1.
+                    } else {
+                        let d = logs[i].mul_add(inv, -z * 0.5);
+                        (-f).mul_add(self.grid.cdf(d), self.grid.cdf(d + z)).max(0.)
+                    };
+                    prices[i] = discounts[i] * put;
+                }
+            }
+        }
     }
 }

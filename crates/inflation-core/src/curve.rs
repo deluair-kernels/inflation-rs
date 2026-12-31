@@ -1,27 +1,36 @@
 //! Log-linear gross growth or discount factors, anchored at one.
-use crate::{Result, finite, option::Model, positive};
+use crate::{
+    Result, finite,
+    option::{Model, RatioOption, Side},
+    positive,
+};
 #[derive(Clone, Debug)]
 pub struct Curve(Vec<(f64, f64)>);
 impl Curve {
-    pub fn factors(nodes: &[(f64, f64)]) -> Result<Self> {
+    fn logs(nodes: impl IntoIterator<Item = Result<(f64, f64)>>) -> Result<Self> {
         let mut v = vec![(0., 0.)];
-        for &(t, x) in nodes {
+        for node in nodes {
+            let (t, log) = node?;
             if finite(t)? <= v.last().unwrap().0 {
                 return Err("unordered maturities");
             }
-            v.push((t, positive(x)?.ln()))
+            positive(log.exp())?;
+            v.push((t, log));
         }
-        if v.len() < 2 {
+        if v.len() == 1 {
             return Err("empty curve");
         }
         Ok(Self(v))
     }
+    pub fn factors(nodes: &[(f64, f64)]) -> Result<Self> {
+        Self::logs(nodes.iter().map(|&(t, x)| Ok((t, positive(x)?.ln()))))
+    }
+    /// Continuously compounded zero yields, in decimal units.
+    pub fn discount(nodes: &[(f64, f64)]) -> Result<Self> {
+        Self::logs(nodes.iter().map(|&(t, y)| Ok((t, -t * y))))
+    }
     pub fn zciis(quotes: &[(f64, f64)]) -> Result<Self> {
-        let nodes = quotes
-            .iter()
-            .map(|&(t, k)| (t, (t * k.ln_1p()).exp()))
-            .collect::<Vec<_>>();
-        Self::factors(&nodes)
+        Self::logs(quotes.iter().map(|&(t, k)| Ok((t, t * k.ln_1p()))))
     }
     pub fn log_factor(&self, t: f64) -> Result<f64> {
         if finite(t)? < 0. || t > self.0.last().unwrap().0 {
@@ -49,11 +58,10 @@ impl Curve {
         positive((self.log_factor(t)? - self.log_factor(s)?).exp())
     }
     pub fn breakeven(nominal: &Self, real: &Self, times: &[f64]) -> Result<Self> {
-        Self::factors(
-            &times
+        Self::logs(
+            times
                 .iter()
-                .map(|&t| Ok((t, real.at(t)? / nominal.at(t)?)))
-                .collect::<Result<Vec<_>>>()?,
+                .map(|&t| Ok((t, real.log_factor(t)? - nominal.log_factor(t)?))),
         )
     }
     /// Annual spot-start swaps. A common CPI growth factor per quote interval.
@@ -62,30 +70,41 @@ impl Curve {
         discount: &Self,
         model: Option<&dyn Model>,
     ) -> Result<Self> {
-        let (mut last, mut pv, mut annuity, mut growth) = (0, 0., 0., 1.);
+        let (mut last, mut pv, mut annuity, mut growth) = (0, 0., 0., 0.);
         let mut nodes = Vec::new();
         for &(year, k) in quotes {
             if year <= last || year > 10000 {
                 return Err("invalid YoY tenor");
             }
-            let (mut weight, mut segment) = (0., 0.);
+            let (mut weight, mut segment, mut convexity) = (0., 0., 0.);
             for i in last + 1..=year {
                 let t = i as f64;
                 let df = discount.at(t)?;
-                weight += df * correction(model, t)?;
+                let adj = correction(model, t)?;
+                weight += df * adj;
+                convexity += df * (adj - 1.);
                 segment += df;
             }
             annuity += segment;
             let target = finite(k * annuity)?;
-            let g = positive((target - pv + segment) / weight)?;
-            growth *= g.powi((year - last) as i32);
+            let rate = (target - pv - convexity) / positive(weight)?;
+            growth += finite(rate.ln_1p())? * (year - last) as f64;
             nodes.push((year as f64, growth));
             pv = target;
             last = year;
         }
-        Self::factors(&nodes)
+        Self::logs(nodes.into_iter().map(Ok))
     }
     pub fn yoy_par(&self, year: usize, discount: &Self, model: Option<&dyn Model>) -> Result<f64> {
+        let (pv, a) = self.yoy_legs(year, discount, model)?;
+        finite(pv / a)
+    }
+    fn yoy_legs(
+        &self,
+        year: usize,
+        discount: &Self,
+        model: Option<&dyn Model>,
+    ) -> Result<(f64, f64)> {
         if year == 0 || year > 10000 {
             return Err("invalid YoY tenor");
         }
@@ -94,17 +113,53 @@ impl Curve {
             let t = i as f64;
             let df = discount.at(t)?;
             a += df;
-            pv += df * (self.forward(t - 1., t)? * correction(model, t)? - 1.);
+            pv += df
+                * (self.log_factor(t)? - self.log_factor(t - 1.)? + correction(model, t)?.ln())
+                    .exp_m1();
         }
-        finite(pv / a)
+        Ok((finite(pv)?, positive(a)?))
     }
     /// Receive inflation, pay annual compounded fixed rate.
     pub fn zc_pv(&self, t: f64, k: f64, face: f64, discount: &Self) -> Result<f64> {
-        finite(
-            positive(face)?
-                * discount.at(t)?
-                * (self.at(positive(t)?)? - positive(1. + k)?.powf(t)),
-        )
+        let a = self.log_factor(positive(t)?)?;
+        let b = finite(t * k.ln_1p())?;
+        let spread = if a > b {
+            -a.exp() * (b - a).exp_m1()
+        } else {
+            b.exp() * (a - b).exp_m1()
+        };
+        finite(positive(face)? * discount.at(t)? * spread)
+    }
+    /// Spot-start annual YoY cap or floor with unit accruals. Strike is a net rate.
+    pub fn yoy_option(
+        &self,
+        year: usize,
+        strike: f64,
+        side: Side,
+        face: f64,
+        discount: &Self,
+        model: &dyn Model,
+    ) -> Result<f64> {
+        if !(1..=10000).contains(&year) {
+            return Err("invalid YoY tenor");
+        }
+        let gross = positive(1. + strike)?;
+        let mut total = 0.;
+        let mut previous = 0.;
+        for i in 1..=year {
+            let end = i as f64;
+            let option = RatioOption {
+                start: previous,
+                end,
+                payment: end,
+                strike: gross,
+                side,
+                smile: None,
+            };
+            total += option.pv(self.forward(previous, end)?, discount.at(end)?, model)?;
+            previous = end;
+        }
+        finite(positive(face)? * total)
     }
     pub fn yoy_pv(
         &self,
@@ -114,17 +169,13 @@ impl Curve {
         discount: &Self,
         model: Option<&dyn Model>,
     ) -> Result<f64> {
-        let spread = self.yoy_par(year, discount, model)? - k;
-        let mut a = 0.;
-        for i in 1..=year {
-            a += discount.at(i as f64)?
-        }
-        finite(positive(face)? * spread * a)
+        let (pv, a) = self.yoy_legs(year, discount, model)?;
+        finite(positive(face)? * (pv - k * a))
     }
 }
 fn correction(model: Option<&dyn Model>, t: f64) -> Result<f64> {
     match model {
         None => Ok(1.),
-        Some(m) => Ok(m.moments(t - 1., t, t)?.0),
+        Some(m) => positive(m.moments(t - 1., t, t)?.0),
     }
 }

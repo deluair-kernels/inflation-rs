@@ -5,10 +5,9 @@ use inflation_core::{
     option::{FloorGrid, ForwardMarket, Jy, Model, Side, Smile, black},
 };
 fn levels() -> Vec<u32> {
-    include_str!("../../../benchmarks/cpi.txt")
-        .split_whitespace()
-        .map(|x| x.parse::<u32>().unwrap() * 100)
-        .collect()
+    inflation_core::data::Monthly::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/cpi.csv"))
+        .unwrap()
+        .levels
 }
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-13, "{a} != {b}")

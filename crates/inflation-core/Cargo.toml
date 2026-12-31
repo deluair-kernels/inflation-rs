@@ -4,3 +4,8 @@ version = "0.1.0"
 license = "MIT"
 edition = "2024"
 repository = "https://github.com/deluair/inflation-rs"
+[dependencies]
+csv = "1.4"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+rand = "0.9"
+serde = "1"

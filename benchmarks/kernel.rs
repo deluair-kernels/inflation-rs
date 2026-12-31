@@ -1,75 +1,44 @@
 use inflation_core::{
     bond::{Bond, Fixing, Inputs, Payment},
     curve::Curve,
-    index::{History, Market, Seasonality, days, month, rebase},
-    option::{FloorGrid, Jy, Model, Side, black},
+    index::{Market, Seasonality, month},
+    option::{FloorBook, Jy, Model, Side, black},
 };
 use std::{hint::black_box, time::Instant};
 
-fn main() {
-    let levels: Vec<u32> = include_str!("cpi.txt")
-        .split_whitespace()
-        .map(|v| v.parse::<u32>().unwrap() * 100)
-        .collect();
-    let first = month(2018, 1).unwrap();
-    let h = History {
-        first,
-        levels: &levels,
+use std::io::{BufWriter, Read, Write};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args = std::env::args()
+        .skip(1)
+        .map(|v| v.parse())
+        .collect::<Result<Vec<usize>, _>>()?;
+    let [n, m, workers] = args[..] else {
+        return Err("expected nodes, scenarios, workers".into());
     };
-    let mut bases = Vec::new();
-    let mut strip = Vec::new();
-    for j in 0..levels.len() as u32 - 1 {
-        let id = first + j + 3;
-        for day in 1..=days(id) {
-            let x = h.reference(id, day, levels[0]).unwrap().0 as u32;
-            if j < 60 { bases.push(x) } else { strip.push(x) }
-        }
-    }
-    let mut out = vec![0; strip.len()];
-    for _ in 0..11 {
-        let start = Instant::now();
-        let mut sum = 0_u64;
-        for &b in black_box(&bases) {
-            rebase(&strip, b, &mut out).unwrap();
-            sum += out.iter().sum::<u64>();
-        }
-        println!("{} {}", start.elapsed().as_nanos(), black_box(sum))
-    }
-    // One-year gross-ratio stresses with a 365-day lookback.
-    let forwards: Vec<_> = strip
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes)?;
+    assert_eq!(bytes.len(), 8 * (3 * n + m));
+    let x: Vec<_> = bytes
+        .as_chunks::<8>()
+        .0
         .iter()
-        .enumerate()
-        .map(|(i, &x)| {
-            let base = if i < 365 {
-                bases[bases.len() - 365 + i]
-            } else {
-                strip[i - 365]
-            };
-            x as f64 / base as f64
-        })
+        .map(|b| f64::from_ne_bytes(*b))
         .collect();
-    let variances: Vec<f64> = levels[..60]
-        .windows(13)
-        .map(|year| {
-            year.windows(2)
-                .map(|w| (w[1] as f64 / w[0] as f64).ln().powi(2))
-                .sum()
-        })
-        .collect();
-    let grid = FloorGrid::default();
-    let mut scratch = vec![0.; forwards.len()];
+    let book = FloorBook::new((0..n).map(|i| (x[i], x[n + i], x[2 * n + i])))?;
+    let mut out = vec![0.; n * m];
     for _ in 0..11 {
         let start = Instant::now();
-        let sum = grid
-            .sum(&forwards, black_box(&variances), &mut scratch)
-            .unwrap();
-        println!(
-            "{} {}",
-            start.elapsed().as_nanos(),
-            (black_box(sum) * 1e8).round() as u64
-        );
+        book.price(black_box(&x[3 * n..]), black_box(&mut out), workers)?;
+        black_box(&out);
+        println!("{}", start.elapsed().as_nanos());
     }
-    verify(&levels);
+    let mut file = BufWriter::new(std::fs::File::create("target/rust.bin")?);
+    for price in out {
+        file.write_all(&price.to_ne_bytes())?
+    }
+    file.flush()?;
+    verify(&inflation_core::data::Monthly::read("data/cpi.csv")?.levels);
+    Ok(())
 }
 fn verify(levels: &[u32]) {
     let x = levels
@@ -109,6 +78,12 @@ fn verify(levels: &[u32]) {
     for (i, k) in quotes {
         assert!(boot.yoy_pv(i, k, 1., &flat, Some(&jy)).unwrap().abs() < 1e-13)
     }
+    let strike = quotes[0].1;
+    let cap = c.yoy_option(6, strike, Side::Cap, 1., &flat, &jy).unwrap();
+    let floor = c
+        .yoy_option(6, strike, Side::Floor, 1., &flat, &jy)
+        .unwrap();
+    assert!((cap - floor - c.yoy_pv(6, strike, 1., &flat, Some(&jy)).unwrap()).abs() < 1e-13);
     for (t, k) in q {
         assert!(c.zc_pv(t, k, 1., &flat).unwrap().abs() < 1e-13)
     }
@@ -136,11 +111,32 @@ fn verify(levels: &[u32]) {
             accrued: 0.,
             payments: &p,
         };
-        let price = bond.price(&m).unwrap();
-        let risk = bond.risk(&m).unwrap();
+        let (price, risk) = bond.price_and_risk(&m).unwrap();
         println!(
             "{:.17}\n{:.17}\n{:.17}",
             price.dirty, risk.ie01, risk.real_dv01
         );
     }
+
+    let partially_fixed = [Payment::regular(
+        Market::Tips,
+        0.25,
+        month(2024, 4).unwrap(),
+        16,
+        Fixing::Known(x[82] / x[81]),
+        projected(1. / 12.),
+    )
+    .unwrap()];
+    let bond = Bond {
+        market: Market::Tips,
+        face: 1.,
+        coupon: 0.,
+        accrued: 0.,
+        payments: &partially_fixed,
+    };
+    let (price, risk) = bond.price_and_risk(&m).unwrap();
+    println!(
+        "{:.17}\n{:.17}\n{:.17}",
+        price.principal_floor, risk.ie01, risk.real_dv01
+    );
 }
